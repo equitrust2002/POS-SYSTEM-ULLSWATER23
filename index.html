@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>JMB TERMINAL ULTRA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <style>
+        :root { --loy-green: #7cb342; --loy-dark: #212121; }
+        body { font-family: -apple-system, system-ui, sans-serif; background: #f5f5f5; -webkit-tap-highlight-color: transparent; }
+        .safe-top { padding-top: env(safe-area-inset-top); }
+        .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+        #sidebar { z-index: 9999; transition: transform 0.3s cubic-bezier(0, 0, 0.2, 1); }
+        .nav-link { display: flex; align-items: center; gap: 15px; padding: 18px 25px; color: #aaa; font-size: 14px; font-weight: 600; }
+        .nav-link.active { color: white; background: rgba(255,255,255,0.05); border-left: 4px solid var(--loy-green); }
+        .grid-item { aspect-ratio: 1/1; background: white; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); position: relative; overflow: hidden; }
+        .grid-item:active { transform: scale(0.95); }
+        #a4-print-area { width: 210mm; padding: 20mm; background: white; position: fixed; left: -10000px; top: 0; color: black; }
+        @media print { body * { visibility: hidden; } #a4-print-area, #a4-print-area * { visibility: visible; } #a4-print-area { position: absolute; left: 0; top: 0; } }
+        #reader { width: 100% !important; border: none !important; }
+        .stock-tag { position: absolute; top: 5px; right: 5px; background: rgba(0,0,0,0.6); color: white; font-size: 8px; padding: 2px 5px; border-radius: 4px; font-weight: bold; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+
+    <div id="overlay" onclick="closeSidebar()" class="fixed inset-0 bg-black/60 z-[9000] hidden"></div>
+
+    <aside id="sidebar" class="fixed inset-y-0 left-0 w-72 bg-[#212121] -translate-x-full no-print">
+        <div class="safe-top bg-[#1a1a1a] p-8">
+            <div class="text-white font-black text-2xl tracking-tighter italic">JMB <span class="text-[#7cb342]">ULTRA</span></div>
+            <p class="text-[9px] text-gray-500 font-bold uppercase mt-1 tracking-widest text-center">Logistics & Hauling POS</p>
+        </div>
+        <nav class="mt-4">
+            <button onclick="changeView('sales')" id="nav-sales" class="nav-link active w-full"><span>🛍️</span> POS Terminal</button>
+            <button onclick="changeView('receipts')" id="nav-receipts" class="nav-link w-full"><span>📜</span> History & Void</button>
+            <button onclick="changeView('inventory')" id="nav-inventory" class="nav-link w-full"><span>📦</span> Inventory Mgmt</button>
+            <button onclick="changeView('settings')" id="nav-settings" class="nav-link w-full"><span>⚙️</span> Business Setup</button>
+        </nav>
+    </aside>
+
+    <header class="safe-top bg-white border-b flex items-center justify-between px-4 h-16 shrink-0 z-[1000] no-print">
+        <div class="flex items-center gap-3">
+            <button onclick="openSidebar()" class="p-2 text-2xl">☰</button>
+            <h1 id="header-title" class="font-bold text-gray-800 uppercase text-xs tracking-widest">Sales</h1>
+        </div>
+        <div class="flex items-center gap-2">
+            <button onclick="startScanner('sales')" class="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">📷</button>
+            <button onclick="toggleCart()" class="bg-[#7cb342] text-white px-5 py-2 rounded-full font-black text-xs shadow-lg">
+                TICKET <span id="cart-badge" class="ml-1 bg-white text-[#7cb342] px-1.5 rounded-full text-[9px]">0</span>
+            </button>
+        </div>
+    </header>
+
+    <main class="flex-1 relative overflow-hidden flex flex-col">
+        <section id="view-sales" class="view flex-1 flex flex-col overflow-hidden">
+            <div id="cat-strip" class="bg-white border-b p-2 flex gap-2 overflow-x-auto no-scrollbar shrink-0"></div>
+            <div id="sales-grid" class="flex-1 overflow-y-auto p-3 grid grid-cols-3 gap-3 content-start"></div>
+        </section>
+
+        <section id="view-receipts" class="view hidden flex-1 bg-white overflow-y-auto">
+            <div class="p-4 border-b sticky top-0 bg-white z-10 font-black text-xl flex justify-between items-center">
+                <span>Transactions</span>
+                <button onclick="clearAllHistory()" class="text-[10px] text-red-500 font-bold uppercase">Clear All</button>
+            </div>
+            <div id="receipt-list" class="divide-y"></div>
+        </section>
+
+        <section id="view-inventory" class="view hidden flex-1 bg-white overflow-y-auto flex flex-col">
+            <div class="p-4 border-b flex justify-between items-center sticky top-0 bg-white z-20 shadow-sm">
+                <h2 class="font-black text-xl">Warehouse</h2>
+                <div class="flex gap-2">
+                    <button onclick="exportCSV()" class="p-2 bg-gray-100 rounded text-[9px] font-bold">EXPORT</button>
+                    <label class="p-2 bg-gray-100 rounded text-[9px] font-bold">IMPORT <input type="file" hidden onchange="importCSV(this)"></label>
+                    <button onclick="openItemModal()" class="px-4 py-2 bg-[#1071e5] text-white rounded-lg font-bold text-[10px] shadow-md">+ ADD</button>
+                </div>
+            </div>
+            <div id="inventory-list" class="divide-y flex-1 overflow-y-auto"></div>
+        </section>
+
+        <section id="view-settings" class="view hidden flex-1 bg-white p-6">
+            <h2 class="font-black text-2xl mb-8 uppercase italic tracking-tighter">Enterprise Setup</h2>
+            <div class="space-y-6 max-w-md">
+                <input id="set-h1" type="text" placeholder="Company Name" class="w-full border-b-2 py-3 outline-none font-bold">
+                <textarea id="set-h2" rows="2" placeholder="Address & TIN" class="w-full border-b-2 py-3 outline-none"></textarea>
+                <textarea id="set-foot" rows="2" placeholder="Print Footnote" class="w-full border-b-2 py-3 outline-none italic"></textarea>
+                <button onclick="saveConfig()" class="w-full bg-[#212121] text-white py-5 rounded-2xl font-black shadow-xl mt-4">UPDATE TERMINAL</button>
+            </div>
+        </section>
+    </main>
+
+    <div id="cart-drawer" class="fixed inset-0 z-[8000] hidden flex flex-col justify-end">
+        <div class="bg-black/50 flex-1" onclick="toggleCart()"></div>
+        <div class="bg-white h-[88vh] rounded-t-[40px] shadow-2xl flex flex-col overflow-hidden">
+            <div class="p-6 border-b flex justify-between items-center bg-gray-50">
+                <button onclick="toggleCart()" class="text-gray-400 font-bold">Cancel</button>
+                <span class="font-black uppercase text-sm tracking-widest">Order Details</span>
+                <button onclick="clearCart()" class="text-red-500 text-xs font-bold uppercase">Reset</button>
+            </div>
+            <div class="p-4 space-y-2 bg-white border-b">
+                <input id="cart-cust" type="text" placeholder="Customer / Driver Name" class="w-full bg-gray-100 p-4 rounded-2xl text-sm outline-none border-none">
+                <textarea id="cart-note" placeholder="Notes (Plate Number / Project Site)" class="w-full bg-gray-100 p-4 rounded-2xl text-sm outline-none border-none h-20"></textarea>
+            </div>
+            <div id="cart-items-list" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+            <div class="p-8 safe-bottom border-t bg-white">
+                <div class="flex justify-between items-end mb-6">
+                    <span class="text-gray-400 font-black text-[10px] uppercase">Amount Due</span>
+                    <span id="cart-total-display" class="text-4xl font-black tracking-tighter">₱0.00</span>
+                </div>
+                <button onclick="processTransaction()" class="w-full bg-[#7cb342] text-white py-6 rounded-[24px] font-black text-xl shadow-2xl active:scale-95 transition-all">CHARGE & PRINT</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="item-modal" class="fixed inset-0 z-[9500] bg-black/70 hidden p-4 flex items-center justify-center">
+        <div class="bg-white w-full max-w-sm rounded-[32px] overflow-hidden flex flex-col shadow-2xl">
+            <div class="p-6 bg-[#212121] text-white flex justify-between items-center">
+                <span class="font-bold tracking-tight">EDIT ITEM</span>
+                <button onclick="closeItemModal()">✕</button>
+            </div>
+            <div class="p-6 space-y-5">
+                <input id="in-name" type="text" placeholder="Item Name" class="w-full border-b-2 py-2 outline-none font-bold">
+                <div class="flex gap-4">
+                    <input id="in-price" type="number" placeholder="Price" class="w-1/2 border-b-2 py-2 outline-none text-[#7cb342] font-black">
+                    <input id="in-stock" type="number" placeholder="Stock Qty" class="w-1/2 border-b-2 py-2 outline-none">
+                </div>
+                <input id="in-cat" type="text" placeholder="Category (e.g. Tools, Fleet)" class="w-full border-b-2 py-2 outline-none">
+                <div>
+                    <label class="text-[9px] font-bold text-gray-400 uppercase block mb-1">Barcode / SKU</label>
+                    <div class="flex gap-2">
+                        <input id="in-sku" type="text" class="flex-1 border-b-2 py-2 outline-none font-mono text-sm tracking-widest">
+                        <button onclick="startScanner('item')" class="bg-blue-50 text-blue-600 p-2 rounded-xl">📷</button>
+                        <button onclick="generateSKU()" class="bg-gray-100 p-2 rounded-xl text-[9px] font-bold">GEN</button>
+                    </div>
+                </div>
+                <input id="in-img" type="file" accept="image/*" class="w-full text-[10px]">
+            </div>
+            <div class="p-4"><button onclick="saveItem()" class="w-full bg-[#1071e5] text-white py-4 rounded-2xl font-black shadow-lg">UPDATE LIBRARY</button></div>
+        </div>
+    </div>
+
+    <div id="scanner-view" class="fixed inset-0 z-[9999] bg-black hidden flex flex-col">
+        <div class="safe-top p-6 flex justify-between items-center text-white bg-black/60 z-10">
+            <span id="scan-mode-title" class="font-black text-[11px] tracking-[0.2em] uppercase">Ready to Scan</span>
+            <button onclick="stopScanner()" class="bg-red-500 w-12 h-12 rounded-full font-black">✕</button>
+        </div>
+        <div id="reader" class="flex-1"></div>
+    </div>
+
+    <div id="a4-print-area">
+        <div style="border-bottom: 5px solid black; padding-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end;">
+            <div>
+                <h1 id="pr-h1" style="font-size: 36px; font-weight: 900; margin: 0; letter-spacing: -2px;"></h1>
+                <p id="pr-h2" style="white-space: pre-wrap; font-size: 14px; margin: 5px 0; color: #444;"></p>
+            </div>
+            <div style="text-align: right;">
+                <h2 style="font-size: 20px; color: #999; margin: 0; font-weight: 300; letter-spacing: 5px;">INVOICE</h2>
+                <p style="font-weight: 900; margin: 5px 0; font-size: 18px;">#<span id="pr-no"></span></p>
+                <p id="pr-date" style="font-size: 12px;"></p>
+            </div>
+        </div>
+        <div style="margin: 40px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 40px;">
+            <div style="background: #f4f4f4; padding: 25px; border-radius: 12px;">
+                <p style="font-size: 10px; font-weight: 900; color: #888; margin-bottom: 5px;">BILL TO / CUSTOMER</p>
+                <p id="pr-cust" style="font-size: 22px; font-weight: 900; margin: 0;"></p>
+            </div>
+            <div style="background: #f4f4f4; padding: 25px; border-radius: 12px;">
+                <p style="font-size: 10px; font-weight: 900; color: #888; margin-bottom: 5px;">REMARKS / NOTES</p>
+                <p id="pr-note" style="font-size: 14px; font-style: italic; margin: 0; line-height: 1.4;"></p>
+            </div>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 50px;">
+            <thead><tr style="background: black; color: white;"><th style="padding: 15px; text-align: left; font-size: 12px;">DESCRIPTION</th><th style="padding: 15px; text-align: center; font-size: 12px;">QTY</th><th style="padding: 15px; text-align: right; font-size: 12px;">UNIT PRICE</th><th style="padding: 15px; text-align: right; font-size: 12px;">TOTAL</th></tr></thead>
+            <tbody id="pr-body"></tbody>
+            <tfoot><tr style="font-size: 24px; font-weight: 900;"><td colspan="3" style="padding: 30px 20px; text-align: right; border-top: 4px solid black;">GRAND TOTAL</td><td id="pr-total" style="padding: 30px 20px; text-align: right; border-top: 4px solid black; background: #eee;"></td></tr></tfoot>
+        </table>
+        <div style="margin-top: 100px; display: grid; grid-template-columns: 1fr 1fr; gap: 80px; text-align: center; font-size: 13px;">
+            <div style="border-top: 1px solid black; padding-top: 15px;">CLIENT / RECEIVER</div>
+            <div style="border-top: 1px solid black; padding-top: 15px;">AUTHORIZED PERSONNEL</div>
+        </div>
+        <div id="pr-void" style="display:none; color:red; border:15px solid red; font-size:120px; font-weight:900; transform:rotate(-25deg); position:absolute; top:35%; left:15%; opacity:0.2;">VOIDED</div>
+        <div style="margin-top: 120px; text-align: center; border-top: 1px solid #ddd; padding-top: 20px;"><p id="pr-foot" style="font-size: 12px; color: #999; font-style: italic;"></p></div>
+    </div>
+
+    <script>
+        let db = JSON.parse(localStorage.getItem('jmb_ultra_db')) || [];
+        let receipts = JSON.parse(localStorage.getItem('jmb_ultra_tx')) || [];
+        let cart = [];
+        let activeCat = 'All';
+        let html5Qr = null;
+        let config = JSON.parse(localStorage.getItem('jmb_ultra_cfg')) || { h1: "JMB CRAFT ENTERPRISE", h2: "Dinagat / Surigao Mining Sites\nTIN: 432-156-789-000", foot: "Official receipt of JMB Enterprise. Stock updated automatically." };
+
+        function openSidebar() { document.getElementById('sidebar').classList.remove('-translate-x-full'); document.getElementById('overlay').classList.remove('hidden'); }
+        function closeSidebar() { document.getElementById('sidebar').classList.add('-translate-x-full'); document.getElementById('overlay').classList.add('hidden'); }
+        
+        function changeView(v) {
+            document.querySelectorAll('.view').forEach(s => s.classList.add('hidden'));
+            document.getElementById(`view-${v}`).classList.remove('hidden');
+            document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+            document.getElementById(`nav-${v}`).classList.add('active');
+            document.getElementById('header-title').innerText = v;
+            closeSidebar();
+            render();
+        }
+
+        // SCANNER ENGINE
+        function startScanner(mode) {
+            document.getElementById('scanner-view').classList.remove('hidden');
+            document.getElementById('scan-mode-title').innerText = mode === 'sales' ? "Scan Barcode for Ticket" : "Scanning Item to Clone SKU";
+            html5Qr = new Html5Qrcode("reader");
+            html5Qr.start({ facingMode: "environment" }, { fps: 30, qrbox: 250 }, (text) => {
+                if(mode === 'sales') {
+                    const item = db.find(i => i.sku === text);
+                    if(item) { addToCart(item.id); if("vibrate" in navigator) navigator.vibrate(100); stopScanner(); }
+                } else {
+                    document.getElementById('in-sku').value = text;
+                    if("vibrate" in navigator) navigator.vibrate(200);
+                    stopScanner();
+                }
+            });
+        }
+        function stopScanner() { if(html5Qr) html5Qr.stop().then(() => document.getElementById('scanner-view').classList.add('hidden')); }
+
+        // SALES & INVENTORY UPDATER
+        function processTransaction() {
+            if(!cart.length) return;
+            
+            // 1. Check Stock First
+            for(let c of cart) {
+                let item = db.find(i => i.id === c.id);
+                if(item && item.stock < c.qty) {
+                    alert(`Insufficient Stock for ${item.name}! (Left: ${item.stock})`);
+                    return;
+                }
+            }
+
+            // 2. Deduct Stock
+            cart.forEach(c => {
+                let item = db.find(i => i.id === c.id);
+                if(item) item.stock -= c.qty;
+            });
+            localStorage.setItem('jmb_ultra_db', JSON.stringify(db));
+
+            // 3. Save Receipt
+            const tx = {
+                id: Date.now(),
+                no: Math.floor(100000 + Math.random() * 900000),
+                date: new Date().toLocaleString(),
+                customer: document.getElementById('cart-cust').value || "WALK-IN",
+                notes: document.getElementById('cart-note').value || "-",
+                items: [...cart],
+                total: cart.reduce((s,i) => s + (i.qty * i.price), 0),
+                voided: false
+            };
+            receipts.unshift(tx);
+            localStorage.setItem('jmb_ultra_tx', JSON.stringify(receipts));
+            
+            printReceipt(tx.id);
+            cart = [];
+            updateCartUI();
+            toggleCart();
+            render();
+        }
+
+        // CSV IMPORT/EXPORT ENGINE
+        function exportCSV() {
+            let csv = "Name,SKU,Price,Category,StockCount\n";
+            db.forEach(i => csv += `"${i.name}","${i.sku}",${i.price},"${i.cat}",${i.stock}\n`);
+            const blob = new Blob([csv], {type: 'text/csv'});
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = 'JMB_Inventory_Master.csv'; a.click();
+        }
+
+        function importCSV(input) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const lines = e.target.result.split('\n').slice(1);
+                db = []; // Re-populate based on new sheet
+                lines.forEach(line => {
+                    if(!line.trim()) return;
+                    const [n, s, p, c, st] = line.split(',');
+                    db.push({
+                        id: Date.now() + Math.random(),
+                        name: n.replace(/"/g,''),
+                        sku: s.replace(/"/g,''),
+                        price: parseFloat(p) || 0,
+                        cat: c.replace(/"/g,''),
+                        stock: parseInt(st) || 0,
+                        img: ''
+                    });
+                });
+                localStorage.setItem('jmb_ultra_db', JSON.stringify(db));
+                render();
+                alert("Inventory Updated Successfully");
+            };
+            reader.readAsText(input.files[0]);
+        }
+
+        // RENDER LOGIC
+        function render() {
+            // Render POS Grid
+            const grid = document.getElementById('sales-grid');
+            const filt = db.filter(i => activeCat === 'All' || i.cat === activeCat);
+            grid.innerHTML = filt.map(i => `
+                <div onclick="addToCart(${i.id})" class="grid-item">
+                    ${i.img ? `<img src="${i.img}" class="w-full h-full object-cover">` : `<div class="w-full h-full bg-blue-50 flex items-center justify-center text-blue-300 font-black text-xl">${i.name[0]}</div>`}
+                    <div class="stock-tag ${i.stock <= 5 ? 'bg-red-600' : ''}">${i.stock} IN STOCK</div>
+                    <div class="absolute bottom-0 w-full bg-white/95 p-1.5 text-[9px] font-black text-center truncate">${i.name}</div>
+                </div>
+            `).join('');
+
+            // Render Inventory Mgmt List
+            document.getElementById('inventory-list').innerHTML = db.map(i => `
+                <div class="p-4 flex justify-between bg-white items-center">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 bg-gray-100 rounded-lg overflow-hidden">${i.img ? `<img src="${i.img}" class="w-full h-full object-cover">` : ''}</div>
+                        <div>
+                            <div class="font-bold text-sm">${i.name}</div>
+                            <div class="text-[9px] font-mono text-gray-400">SKU: ${i.sku} | <span class="${i.stock <= 5 ? 'text-red-500 font-bold' : ''}">STOCK: ${i.stock}</span></div>
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="editItem(${i.id})" class="text-[9px] bg-gray-100 px-3 py-1.5 rounded-lg font-bold">EDIT</button>
+                        <button onclick="deleteItem(${i.id})" class="text-[9px] bg-red-50 text-red-500 px-3 py-1.5 rounded-lg font-bold">DEL</button>
+                    </div>
+                </div>
+            `).join('');
+
+            // Cats
+            const cats = ['All', ...new Set(db.map(i => i.cat))];
+            document.getElementById('cat-strip').innerHTML = cats.map(c => `<button onclick="activeCat='${c}'; render()" class="px-6 py-2 rounded-full text-[10px] font-black ${activeCat === c ? 'bg-[#7cb342] text-white shadow-md' : 'bg-gray-200 text-gray-500'}">${c.toUpperCase()}</button>`).join('');
+
+            // History
+            document.getElementById('receipt-list').innerHTML = receipts.map(r => `
+                <div class="p-4 flex justify-between items-center ${r.voided ? 'bg-red-50' : 'bg-white'}">
+                    <div class="flex-1">
+                        <div class="font-bold text-sm ${r.voided ? 'line-through text-red-400' : ''}">#${r.no} — ${r.customer}</div>
+                        <div class="text-[10px] text-gray-400 uppercase font-bold">${r.date} | ₱${r.total.toLocaleString()}</div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="printReceipt(${r.id})" class="bg-gray-100 p-2.5 rounded-lg text-[9px] font-black">REPRINT</button>
+                        ${!r.voided ? `<button onclick="voidReceipt(${r.id})" class="bg-red-100 text-red-600 p-2.5 rounded-lg text-[9px] font-black">VOID</button>` : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // HELPERS
+        function addToCart(id) { 
+            const item = db.find(i => i.id === id);
+            const inCart = cart.find(c => c.id === id);
+            if(item.stock <= 0) { alert("OUT OF STOCK!"); return; }
+            if(inCart) inCart.qty++; else cart.push({...item, qty: 1}); 
+            updateCartUI(); 
+        }
+        function updateCartUI() { 
+            document.getElementById('cart-items-list').innerHTML = cart.map((c,idx) => `<div class="flex justify-between bg-gray-50 p-4 rounded-2xl border"><div><div class="font-bold text-sm">${c.name}</div><div class="text-xs text-gray-400">${c.qty} x ₱${c.price}</div></div><div class="flex items-center gap-4"><span class="font-black text-gray-800">₱${(c.qty*c.price).toLocaleString()}</span><button onclick="cart.splice(${idx},1); updateCartUI()" class="text-gray-300">✕</button></div></div>`).join('');
+            document.getElementById('cart-total-display').innerText = `₱${cart.reduce((s,i)=>s+(i.qty*i.price),0).toLocaleString()}`;
+            document.getElementById('cart-badge').innerText = cart.reduce((s,i)=>s+i.qty,0);
+        }
+        async function saveItem() {
+            const f = document.getElementById('in-img').files[0];
+            let b = ""; if(f) b = await new Promise(r => { const rd = new FileReader(); rd.onload = () => r(rd.result); rd.readAsDataURL(f); });
+            const itemObj = { 
+                id: Date.now(), 
+                name: document.getElementById('in-name').value, 
+                sku: document.getElementById('in-sku').value, 
+                price: parseFloat(document.getElementById('in-price').value) || 0, 
+                stock: parseInt(document.getElementById('in-stock').value) || 0,
+                cat: document.getElementById('in-cat').value || 'General', 
+                img: b 
+            };
+            db.push(itemObj);
+            localStorage.setItem('jmb_ultra_db', JSON.stringify(db));
+            closeItemModal();
+            render();
+        }
+        function printReceipt(txId) {
+            const tx = receipts.find(r => r.id === txId);
+            document.getElementById('pr-h1').innerText = config.h1;
+            document.getElementById('pr-h2').innerText = config.h2;
+            document.getElementById('pr-no').innerText = tx.no;
+            document.getElementById('pr-date').innerText = tx.date;
+            document.getElementById('pr-cust').innerText = tx.customer;
+            document.getElementById('pr-note').innerText = tx.notes;
+            document.getElementById('pr-foot').innerText = config.foot;
+            document.getElementById('pr-body').innerHTML = tx.items.map(i => `<tr><td style="padding:15px; border-bottom:1px solid #eee;">${i.name}</td><td style="text-align:center;">${i.qty}</td><td style="text-align:right;">₱${i.price.toLocaleString()}</td><td style="text-align:right; font-weight:bold;">₱${(i.qty*i.price).toLocaleString()}</td></tr>`).join('');
+            document.getElementById('pr-total').innerText = `₱${tx.total.toLocaleString()}`;
+            document.getElementById('pr-void').style.display = tx.voided ? 'block' : 'none';
+            window.print();
+        }
+        function voidReceipt(txId) {
+            if(confirm("VOID TRANSACTION? (Note: Stock will NOT be returned automatically)")) {
+                receipts.find(r => r.id === txId).voided = true;
+                localStorage.setItem('jmb_ultra_tx', JSON.stringify(receipts));
+                render();
+            }
+        }
+        function deleteItem(id) { if(confirm("Permanently remove?")) { db = db.filter(i => i.id !== id); localStorage.setItem('jmb_ultra_db', JSON.stringify(db)); render(); } }
+        function saveConfig() { config = { h1: document.getElementById('set-h1').value, h2: document.getElementById('set-h2').value, foot: document.getElementById('set-foot').value }; localStorage.setItem('jmb_ultra_cfg', JSON.stringify(config)); alert("Updated"); }
+        function generateSKU() { document.getElementById('in-sku').value = Math.floor(100000000000 + Math.random() * 900000000000).toString(); }
+        function clearCart() { cart = []; updateCartUI(); }
+        function toggleCart() { document.getElementById('cart-drawer').classList.toggle('hidden'); }
+        function openItemModal() { document.getElementById('item-modal').classList.remove('hidden'); generateSKU(); }
+        function closeItemModal() { document.getElementById('item-modal').classList.add('hidden'); }
+        function clearAllHistory() { if(confirm("WIPE ALL TRANSACTION HISTORY?")) { receipts = []; localStorage.setItem('jmb_ultra_tx', JSON.stringify(receipts)); render(); } }
+
+        // Start Up
+        document.getElementById('set-h1').value = config.h1;
+        document.getElementById('set-h2').value = config.h2;
+        document.getElementById('set-foot').value = config.foot;
+        render();
+    </script>
+</body>
+</html>
